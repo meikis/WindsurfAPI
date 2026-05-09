@@ -26,6 +26,8 @@ import { handleChatCompletions } from './handlers/chat.js';
 import { handleMessages } from './handlers/messages.js';
 import { handleResponses } from './handlers/responses.js';
 import { handleModels } from './handlers/models.js';
+import { handleCozeChatCompletions, handleCozeMessages } from './handlers/coze-chat.js';
+import { resolveModel, getModelInfo } from './models.js';
 import { handleDashboardApi, parseProxyUrl } from './dashboard/api.js';
 import { setAccountProxy } from './dashboard/proxy-config.js';
 import { config, log } from './config.js';
@@ -316,12 +318,6 @@ async function route(req, res) {
   }
 
   if (path === '/v1/chat/completions' && method === 'POST') {
-    if (!isAuthenticated()) {
-      return json(res, 503, {
-        error: { message: 'No active accounts. POST /auth/login to add accounts.', type: 'auth_error' },
-      });
-    }
-
     let body;
     try { body = JSON.parse(await readBody(req)); } catch {
       return json(res, 400, { error: { message: 'Invalid JSON', type: 'invalid_request' } });
@@ -333,19 +329,34 @@ async function route(req, res) {
       return json(res, 400, { error: { message: 'messages must contain at least 1 item', type: 'invalid_request' } });
     }
 
+    const modelKey = resolveModel(body.model);
+    const modelInfo = getModelInfo(modelKey);
+    const isCozeModel = modelInfo?.provider === 'coze';
+
+    if (isCozeModel) {
+      if (!config.cozeApiToken) {
+        return json(res, 500, {
+          error: { message: 'Coze API token not configured. Set COZE_API_TOKEN environment variable.', type: 'configuration_error' },
+        });
+      }
+    } else {
+      if (!isAuthenticated()) {
+        return json(res, 503, {
+          error: { message: 'No active accounts. POST /auth/login to add accounts.', type: 'auth_error' },
+        });
+      }
+    }
+
     const reqStartedAt = Date.now();
-    const result = await handleChatCompletions(body, { callerKey: callerKeyFromRequest(req, extractToken(req), body) });
+    const result = isCozeModel
+      ? await handleCozeChatCompletions(body, { callerKey: callerKeyFromRequest(req, extractToken(req), body), response: res })
+      : await handleChatCompletions(body, { callerKey: callerKeyFromRequest(req, extractToken(req), body) });
     const processingMs = Date.now() - reqStartedAt;
     const modelHeaders = {
       'x-request-id': 'req-' + randomUUID(),
       'openai-model': body.model || '',
-      // Actual upstream processing time — hvoy.ai and similar verifiers
-      // treat a flat "0" as a fingerprint of a faking proxy.
       'openai-processing-ms': String(processingMs),
       'openai-version': '2020-10-01',
-      // OpenAI always returns an organization header. We don't have a real
-      // org id, but a stable synthetic one keeps the shape consistent so
-      // the signature check doesn't pick up on the missing field.
       'openai-organization': 'org-windsurf-proxy',
     };
     if (result.stream) {
@@ -408,9 +419,6 @@ async function route(req, res) {
 
   // Anthropic Messages API — Claude Code compatibility
   if (path === '/v1/messages' && method === 'POST') {
-    if (!isAuthenticated()) {
-      return json(res, 503, { type: 'error', error: { type: 'api_error', message: 'No active accounts' } });
-    }
     let body;
     try { body = JSON.parse(await readBody(req)); } catch {
       return json(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'Invalid JSON' } });
@@ -418,7 +426,24 @@ async function route(req, res) {
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
       return json(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'messages must be a non-empty array' } });
     }
-    const result = await handleMessages(body, { callerKey: callerKeyFromRequest(req, extractToken(req), body) });
+
+    const modelKey = resolveModel(body.model);
+    const modelInfo = getModelInfo(modelKey);
+    const isCozeModel = modelInfo?.provider === 'coze';
+
+    if (isCozeModel) {
+      if (!config.cozeApiToken) {
+        return json(res, 500, { type: 'error', error: { type: 'configuration_error', message: 'Coze API token not configured' } });
+      }
+    } else {
+      if (!isAuthenticated()) {
+        return json(res, 503, { type: 'error', error: { type: 'api_error', message: 'No active accounts' } });
+      }
+    }
+
+    const result = isCozeModel
+      ? await handleCozeMessages(body, { callerKey: callerKeyFromRequest(req, extractToken(req), body), response: res })
+      : await handleMessages(body, { callerKey: callerKeyFromRequest(req, extractToken(req), body) });
     const anthropicHeaders = {
       'request-id': 'req-' + randomUUID(),
       'anthropic-model': body.model || '',

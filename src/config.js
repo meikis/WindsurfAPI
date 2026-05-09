@@ -86,6 +86,16 @@ export const config = {
 
   // Proxy testing
   allowPrivateProxyHosts: process.env.ALLOW_PRIVATE_PROXY_HOSTS === '1',
+
+  // Coze API configuration
+  cozeApiToken: process.env.COZE_API_TOKEN || '',
+  cozeApiBaseUrl: process.env.COZE_API_BASE_URL || 'https://api.coze.cn',
+  cozeApiTimeout: parseInt(process.env.COZE_API_TIMEOUT || '120000', 10),
+  cozeStreamTimeout: parseInt(process.env.COZE_STREAM_TIMEOUT || '300000', 10),
+
+  // Coze Plus API configuration (for bot management)
+  cozePlusApiUrl: process.env.COZE_PLUS_API_URL || 'http://localhost:8888',
+  cozePlusToken: process.env.COZE_PLUS_TOKEN || '',
 };
 
 const levels = { debug: 0, info: 1, warn: 2, error: 3 };

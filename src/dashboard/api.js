@@ -28,6 +28,22 @@ import {
 import { poolStats as convPoolStats, poolClear as convPoolClear } from '../conversation-pool.js';
 import { getLogs, subscribeToLogs, unsubscribeFromLogs } from './logger.js';
 import { getProxyConfig, getProxyConfigMasked, setGlobalProxy, setAccountProxy, removeProxy, getEffectiveProxy } from './proxy-config.js';
+import {
+  createCozeClient,
+  getCozeClient,
+  getCozeAccountList,
+  addCozeAccount,
+  removeCozeAccount,
+  getCozeAccountCount,
+  isCozeAuthenticated,
+  syncCozePlusBots,
+  getCozePlusBotList,
+  addCozePlusBot,
+  registerExistingCozePlusBot,
+  deleteCozePlusBot,
+  getCozePlusBot,
+  isCozePlusConfigured,
+} from '../coze/index.js';
 import { MODELS, MODEL_TIER_ACCESS as _TIER_TABLE, getTierModels as _getTierModels } from '../models.js';
 import { windsurfLogin, refreshFirebaseToken, reRegisterWithCodeium } from './windsurf-login.js';
 import { getModelAccessConfig, setModelAccessMode, setModelAccessList, addModelToList, removeModelFromList } from './model-access.js';
@@ -757,6 +773,131 @@ export async function handleDashboardApi(method, subpath, body, req, res) {
   // ─── Drought summary (v2.0.57 Fix 5) ──────────────────
   if (subpath === '/drought' && method === 'GET') {
     return json(res, 200, getDroughtSummary());
+  }
+
+  // ─── Coze API ────────────────────────────────────────
+  // GET /coze/status - Check Coze configuration status
+  if (subpath === '/coze/status' && method === 'GET') {
+    return json(res, 200, {
+      cozeConfigured: !!config.cozeApiToken,
+      cozePlusConfigured: isCozePlusConfigured(),
+      cozeBotCount: getCozePlusBotCount(),
+      windsrfAccountsConnected: getCozeAccountCount(),
+    });
+  }
+
+  // GET /coze/bots - List registered Coze bots
+  if (subpath === '/coze/bots' && method === 'GET') {
+    const bots = getCozePlusBotList();
+    return json(res, 200, {
+      bots: bots.map(b => ({
+        id: b.id,
+        externalId: b.externalId,
+        name: b.name,
+        description: b.description,
+        status: b.status,
+        provider: b.provider,
+        modelConf: b.modelConf,
+      })),
+    });
+  }
+
+  // POST /coze/bots/register - Register an existing Coze bot
+  // Body: { externalId: string, name: string, token?: string }
+  if (subpath === '/coze/bots/register' && method === 'POST') {
+    if (!body || typeof body !== 'object') {
+      return json(res, 400, { error: 'Body must be a JSON object' });
+    }
+    if (!body.externalId) {
+      return json(res, 400, { error: 'externalId is required' });
+    }
+    if (!body.name) {
+      return json(res, 400, { error: 'name is required' });
+    }
+
+    try {
+      const bot = await registerExistingCozePlusBot(
+        body.externalId,
+        body.name,
+        body.token,
+        { description: body.description, modelConf: body.model_conf }
+      );
+      return json(res, 200, {
+        success: true,
+        bot: {
+          id: bot.id,
+          externalId: bot.externalId,
+          name: bot.name,
+          description: bot.description,
+          status: bot.status,
+        },
+      });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  // POST /coze/bots/sync - Sync bots from Coze Plus API
+  // Body: { token?: string }
+  if (subpath === '/coze/bots/sync' && method === 'POST') {
+    try {
+      const bots = await syncCozePlusBots(body?.token);
+      return json(res, 200, {
+        success: true,
+        synced: bots.length,
+        bots: bots.map(b => ({
+          id: b.id,
+          externalId: b.externalId,
+          name: b.name,
+          status: b.status,
+        })),
+      });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  // DELETE /coze/bots/:id - Remove a registered Coze bot
+  if ((subpath.startsWith('/coze/bots/')) && method === 'DELETE') {
+    const botId = subpath.split('/')[3];
+    if (!botId) {
+      return json(res, 400, { error: 'Bot ID is required' });
+    }
+
+    try {
+      const deleted = await deleteCozePlusBot(botId);
+      if (deleted) {
+        return json(res, 200, { success: true });
+      } else {
+        return json(res, 404, { error: 'Bot not found' });
+      }
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  // GET /coze/bots/:id - Get a specific Coze bot
+  if ((subpath.startsWith('/coze/bots/')) && method === 'GET') {
+    const botId = subpath.split('/')[3];
+    if (!botId) {
+      return json(res, 400, { error: 'Bot ID is required' });
+    }
+
+    const bot = getCozePlusBot(botId);
+    if (!bot) {
+      return json(res, 404, { error: 'Bot not found' });
+    }
+
+    return json(res, 200, {
+      id: bot.id,
+      externalId: bot.externalId,
+      name: bot.name,
+      description: bot.description,
+      status: bot.status,
+      provider: bot.provider,
+      modelConf: bot.modelConf,
+      createdAt: bot.createdAt,
+    });
   }
 
   // ─── Upstream endpoints (v2.0.60 — show migration status) ──

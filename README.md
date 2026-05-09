@@ -195,6 +195,38 @@ curl -X POST http://localhost:3003/auth/login \
 
 ## 调用示例
 
+### Coze 智能体
+
+配置 Coze API Token 后，可以将 Coze 平台上的智能体作为模型使用：
+
+```bash
+# 1. 配置环境变量
+export COZE_API_TOKEN=pat_xxxxxxxxxxxxx
+export COZE_BOT_ID=730454116184516***  # 从 Coze 智能体 URL 获取
+
+# 2. 重启服务后即可调用
+curl http://localhost:3003/v1/chat/completions \
+  -H "Authorization: Bearer your-api-key" \
+  -d '{"model": "coze-agent", "messages": [{"role": "user", "content": "你好"}]}'
+```
+
+**动态注册 Coze 智能体：**
+
+通过 Dashboard API 可以注册 Coze Plus 平台上的智能体，自动生成为可用模型：
+
+```bash
+# 注册已有智能体
+curl -X POST http://localhost:3003/dashboard/api/coze/bots/register \
+  -H "X-Dashboard-Password: your-dashboard-password" \
+  -d '{"externalId": "123456789", "name": "我的智能体", "description": "智能体描述"}'
+
+# 同步 Coze Plus 平台上的所有智能体
+curl -X POST http://localhost:3003/dashboard/api/coze/bots/sync \
+  -H "X-Dashboard-Password: your-dashboard-password"
+```
+
+注册后的智能体会自动生成为模型（模型名 = 智能体名称的小写化），可直接通过 `/v1/chat/completions` 调用。
+
 ### OpenAI 格式（Python / JS / curl）
 
 ```python
@@ -259,6 +291,11 @@ curl http://localhost:3003/v1/messages \
 | `LS_PORT` | `42100` | LS gRPC 端口 |
 | `DASHBOARD_PASSWORD` | 空 | 后台密码 留空不设密码 |
 | `ALLOW_PRIVATE_PROXY_HOSTS` | 空 | 设为 `1` 允许在代理测试和登录时使用内网 IP（如 `192.168.x.x`、`10.x.x.x`）。默认留空仅允许公网地址 |
+| `COZE_API_TOKEN` | 空 | Coze 平台 API Token，用于调用 Coze 智能体 |
+| `COZE_BOT_ID` | 空 | Coze 智能体 ID，从智能体 URL 获取 |
+| `COZE_API_BASE_URL` | `https://api.coze.cn` | Coze API 地址（国内用 api.coze.cn，海外用 api.coze.com） |
+| `COZE_PLUS_API_URL` | `http://localhost:8888` | Coze Plus API 地址，用于智能体管理 |
+| `COZE_PLUS_TOKEN` | 空 | Coze Plus JWT Token |
 
 ## Dashboard 功能面板
 
@@ -311,6 +348,15 @@ gemini-2.5-pro / flash · gemini-3.0-pro / flash（minimal / low / medium / high
 <summary><b>Windsurf 自家 + Arena</b></summary>
 
 swe-1.5 / 1.5-fast / 1.6 / 1.6-fast · arena-fast · arena-smart
+
+</details>
+
+<details>
+<summary><b>Coze 智能体</b></summary>
+
+> Coze 平台智能体支持，可通过 Dashboard API 动态注册或同步
+>
+> 配置 `COZE_API_TOKEN` 后使用，支持 OpenAI 和 Anthropic 兼容 API
 
 </details>
 

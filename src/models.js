@@ -211,6 +211,12 @@ export const MODELS = {
   'adaptive':                       { name: 'adaptive',                       provider: 'windsurf', enumValue: 0,   modelUid: 'adaptive', credit: 1, deprecated: true },
   'arena-fast':                     { name: 'arena-fast',                     provider: 'windsurf', enumValue: 0,   modelUid: 'arena-fast', credit: 0.5, deprecated: true },
   'arena-smart':                    { name: 'arena-smart',                    provider: 'windsurf', enumValue: 0,   modelUid: 'arena-smart', credit: 1, deprecated: true },
+
+  // ── Coze ─────────────────────────────────────────────────
+  // Coze API v3 智能体模型
+  // 配置方式: 设置环境变量 COZE_API_TOKEN 和 COZE_API_BASE_URL
+  // botId 从 Coze 平台智能体 URL 获取 (例: https://www.coze.cn/space/xxx/bot/730454116184516***)
+  'coze-agent':                    { name: 'coze-agent',                    provider: 'coze', enumValue: 0, botId: process.env.COZE_BOT_ID || '', credit: 1, description: 'Coze 智能体 (默认)' },
 };
 
 // Build reverse lookup
@@ -603,4 +609,57 @@ export function mergeCloudModels(configs) {
     added++;
   }
   return added;
+}
+
+// ─── Dynamic Model Registration ──────────────────────────────
+// v2.1.x: Support for dynamically registered Coze Plus bots
+
+const _dynamicModels = new Map();
+
+export function registerDynamicModel(key, info) {
+  if (MODELS[key]) {
+    console.warn(`Model ${key} already exists, skipping dynamic registration`);
+    return false;
+  }
+
+  MODELS[key] = {
+    name: info.name || key,
+    provider: info.provider || 'unknown',
+    enumValue: 0,
+    modelUid: info.modelUid || key,
+    botId: info.botId,
+    botToken: info.botToken,
+    credit: info.credit || 1,
+    description: info.description || '',
+    dynamic: true,
+  };
+
+  _lookup.set(key, key);
+  _dynamicModels.set(key, MODELS[key]);
+
+  return true;
+}
+
+export function unregisterDynamicModel(key) {
+  if (!_dynamicModels.has(key)) {
+    return false;
+  }
+
+  delete MODELS[key];
+  _lookup.delete(key);
+  _dynamicModels.delete(key);
+
+  return true;
+}
+
+export function getDynamicModels() {
+  return Object.fromEntries(_dynamicModels);
+}
+
+export function isDynamicModel(key) {
+  return _dynamicModels.has(key);
+}
+
+export function getDynamicModelInfo(key) {
+  return _dynamicModels.get(key) || null;
 }
